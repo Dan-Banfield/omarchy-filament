@@ -104,7 +104,3 @@ omarchy plugin update dbanfi.filament
 ```
 
 To uninstall, run `omarchy plugin remove dbanfi.filament`. The saved light configuration stays in your home directory. If you installed the optional CLI link, remove it with `unlink ~/.local/bin/filament`.
-
----
-
-Local control adapted from [Lumen for iOS](https://github.com/Dan-Banfield/Xiaomi-Light-Controller). The bar interaction was inspired by [Tesla for Omarchy](https://github.com/jankeesvw/omarchy-tesla).
