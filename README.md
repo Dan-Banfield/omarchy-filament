@@ -11,6 +11,8 @@
 
 **Filament** puts your Xiaomi and Yeelight Wi-Fi bulbs in the [Omarchy](https://omarchy.org/) bar. Click the bulb to dim the room, warm up the white light or pick a colour. Right-click for a quick power toggle.
 
+The lit icon shows brightness in 10% steps. Open **…** to add lights or refresh.
+
 The panel follows your desktop theme. It reads the selected light when you open it, sends commands over your LAN and goes quiet when you close it.
 
 ## Install
@@ -31,13 +33,13 @@ Choose a bar section when prompted. The controller ships inside the plugin. The 
 3. Scan the QR code with Xiaomi Home and approve on your phone. Keep the panel open until your lights appear.
 4. Tick the bulbs you want, then click **Import selected**. Filament checks each bulb locally before saving it.
 
-Already have the device token? Run `~/.config/omarchy/plugins/dbanfi.filament/bin/filament add` and enter the bulb’s IPv4 address and 32-character hex token. Click **Refresh** in the panel.
+Already have the device token? Run `~/.config/omarchy/plugins/dbanfi.filament/bin/filament add` and enter the bulb’s IPv4 address and 32-character hex token. Open **…** and choose **Refresh** (or click **Refresh** directly during setup).
 
 | Gesture | Action |
 | --- | --- |
 | Click the bar icon | Open the panel and read the current state |
 | Right-click the icon | Toggle the selected light |
-| Click ‹ or › | Switch bulbs when you have several |
+| Click the light name | Choose a bulb when you have several |
 | Drag or scroll a slider | Adjust brightness or white temperature |
 | Click a swatch | Apply an RGB preset |
 

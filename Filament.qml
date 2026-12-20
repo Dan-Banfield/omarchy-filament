@@ -27,20 +27,49 @@ Panel {
   property var checked: []
   readonly property color ink: Commons.Color.popups.text
   readonly property color accent: Commons.Color.accent
-  readonly property bool busy: worker.running
+  property bool busy: false
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
+
+  property string menu: ""
+  property var pending: []
+  property string operation: ""
+  readonly property var levels: ["󱩎","󱩏","󱩐","󱩑","󱩒","󱩓","󱩔","󱩕","󱩖","󰛨"]
 
   function run(args) {
     if (busy) return
+    verify.stop()
     failure = ""
-    if (args[0] === "select" || args[0] === "read") light = {}
+    operation = args[0]
+    if (operation === "select") light = {}
     worker.command = [decodeURIComponent(Qt.resolvedUrl("bin/filament").toString().slice(7)), "panel"].concat(args)
+    busy = true
     worker.running = true
   }
+
+  // Keep the newest target for each control. White and RGB share a mode.
   function send(key, value) {
-    run(["set", selected, key, String(value)])
+    const next = Object.assign({}, light)
+    next[key] = key === "rgb" ? parseInt(value, 16) : value
+    light = next
+    const mode = key === "rgb" || key === "ct"
+    if (mode) colourMode = key === "rgb"
+    pending = pending.filter(a => a[2] !== key && !(mode && ["rgb", "ct"].includes(a[2])))
+    pending.push(["apply", selected, key, String(value)])
+    drain()
+  }
+  function drain() {
+    if (busy) return
+    if (pending.length) run(pending.shift())
+    else if (operation === "apply" && opened && !failure) verify.restart()
+  }
+  Timer {
+    id: verify
+    interval: 350
+    onTriggered: if (root.opened && root.page === "home") root.run(["read"])
   }
   function reset() {
+    menu = ""
+    verify.stop()
     if (page === "login" || page === "pick") worker.running = false
     qr = ""
     choices = []
@@ -60,6 +89,7 @@ Panel {
       onRead: line => {
         const data = JSON.parse(line)
         if (data.error) {
+          root.pending = []
           root.light = {}
           root.failure = data.error
           if (!root.opened) root.bar.run('omarchy-notification-send Filament "Check light connection"')
@@ -67,9 +97,13 @@ Panel {
           root.page = "home"
         } else if (data.names) {
           root.names = data.names
+          if (root.selected !== data.selected) {
+            root.pending = []
+            root.light = {}
+          }
           root.selected = data.selected
           root.page = "home"
-        } else if (data.light) {
+        } else if (data.light && !root.pending.length) {
           root.colourMode = data.colourMode
           root.light = data.light
         } else if (data.qr && root.opened) {
@@ -82,10 +116,13 @@ Panel {
       }
     }
     onExited: (code, status) => {
-      if (code !== 0 && root.opened) {
+      root.busy = false
+      if (code !== 0) {
+        root.pending = []
+        root.light = {}
         root.reset()
         root.failure = strings.t("failed")
-      }
+      } else Qt.callLater(root.drain)
     }
   }
 
@@ -94,19 +131,21 @@ Panel {
     anchors.fill: parent
     bar: root.bar
     hasVisualContent: true
-    fixedWidth: bar.vertical ? barSize : Style.bar.iconSlot
-    fixedHeight: bar.vertical ? Style.bar.iconSlot : barSize
+    fixedWidth: vertical ? barSize : Style.bar.iconSlot
+    fixedHeight: vertical ? Style.bar.iconSlot : barSize
     Label {
       anchors.centerIn: parent
-      text: root.light.power ? "󰌵" : "󰌶"
-      font.pixelSize: Math.round(Style.bar.iconSize * 0.70)
+      text: !root.light.power ? "󰌶" : root.levels[Math.max(0, Math.min(9, Math.round((root.light.bright || 100) / 10) - 1))]
+      font.pixelSize: Math.round(Style.bar.iconSize * 0.62)
       scale: button.pressScale
       color: root.light.power ? Util.mix(root.barForeground, root.glow, 0.78) : root.barForeground
       Behavior on color { ColorAnimation { duration: Style.duration(160) } }
     }
     tooltipText: strings.t("tooltip")
     onPressed: b => {
-      if (b === Qt.RightButton)
+      if (b === Qt.RightButton && root.opened && root.light.power !== undefined)
+        root.send("power", !root.light.power)
+      else if (b === Qt.RightButton)
         root.run(["quick"])
       else root.toggle()
     }
@@ -125,26 +164,32 @@ Panel {
     height: Style.space(30)
     opacity: enabled ? 1 : 0.5
   }
-  component Adjust: Column {
+  component Adjust: Item {
+    id: adjust
     required property string keyName
-    required property string title
     required property string unit
     required property int low
     required property int high
     width: parent.width
+    height: Style.space(29)
     visible: root.light[keyName] !== undefined
-    Item {
-      width: parent.width
-      height: Style.space(20)
-      Label { text: title }
-      Label {
-        anchors.right: parent.right
-        text: Commons.I18n.formatNumber(Math.round(slider.liveValue)) + unit
-      }
+    Label {
+      anchors.verticalCenter: parent.verticalCenter
+      text: adjust.keyName === "ct" ? "󰔏" : "󰃟"
+      font.pixelSize: Style.space(18)
+    }
+    Label {
+      id: amount
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      text: Commons.I18n.formatNumber(Math.round(slider.liveValue)) + adjust.unit
     }
     Item {
-      width: parent.width
-      height: slider.implicitHeight
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.leftMargin: Style.space(28)
+      anchors.rightMargin: Math.max(Style.space(62), amount.implicitWidth + Style.space(6))
+      height: parent.height
       Rectangle {
         visible: keyName === "ct"
         anchors.centerIn: parent
@@ -170,7 +215,6 @@ Panel {
         trackColor: keyName === "ct" ? "transparent" : Qt.alpha(root.ink, 0.16)
         fillColor: keyName === "ct" ? "transparent" : root.tint
         knobColor: root.ink
-        enabled: !root.busy
         onReleased: value => root.send(keyName, Math.round(value))
       }
     }
@@ -190,55 +234,61 @@ Panel {
       spacing: Style.space(10)
       Item {
         width: parent.width
-        height: Style.space(44)
-        Rectangle {
-          id: orb
+        height: Style.space(32)
+        Label {
+          id: nameLabel
           anchors.verticalCenter: parent.verticalCenter
-          width: Style.space(40)
-          height: width
-          radius: width / 2
-          color: Qt.alpha(root.tint, 0.14)
-          border.color: Qt.alpha(root.tint, 0.23)
-          Label {
-            anchors.centerIn: parent
-            text: root.light.power ? "󰛨" : "󰌶"
-            font.pixelSize: Style.space(21)
-            color: root.tint
-          }
+          width: Math.min(implicitWidth, more.x - Style.space(26))
+          font.bold: true
+          font.pixelSize: Style.font.subtitle
+          text: root.page === "home" && root.selected ? root.selected : "Filament"
         }
-        Column {
-          anchors.left: orb.right
-          anchors.leftMargin: Style.space(10)
-          anchors.right: power.left
+        Label {
+          anchors.left: nameLabel.right
+          anchors.leftMargin: Style.space(6)
+          anchors.verticalCenter: parent.verticalCenter
+          visible: choose.enabled
+          text: "󰅀"
+          rotation: root.menu === "lights" ? 180 : 0
+        }
+        MouseArea {
+          id: choose
+          height: parent.height
+          width: more.x
+          enabled: root.page === "home" && root.names.length > 1
+          cursorShape: Qt.PointingHandCursor
+          onClicked: root.menu = root.menu === "lights" ? "" : "lights"
+        }
+        Button {
+          id: more
+          anchors.right: power.visible ? power.left : parent.right
           anchors.rightMargin: Style.space(6)
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Style.space(2)
-          Label {
-            width: parent.width
-            font.bold: true
-            font.pixelSize: Style.font.subtitle
-            text: root.page === "home" && root.selected ? root.selected : "Filament"
-          }
-          Label {
-            width: parent.width
-            opacity: 0.7
-            font.pixelSize: Style.font.bodySmall
-            text: root.page !== "home" ? "Xiaomi Home" : root.busy ? strings.t("updating")
-              : root.light.power === undefined ? "Xiaomi Home" : root.light.power ? strings.t("on") : strings.t("off")
-          }
+          visible: root.page === "home" && root.names.length > 0
+          width: height
+          height: parent.height
+          horizontalPadding: 0
+          verticalPadding: 0
+          iconText: "󰇘"
+          foreground: root.ink
+          active: root.menu === "more"
+          onClicked: root.menu = root.menu === "more" ? "" : "more"
         }
-        ToggleSwitch {
+        Button {
           id: power
           anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
           visible: root.page === "home" && root.light.power !== undefined
-          checked: !!root.light.power
-          busy: root.busy
-          accent: root.tint
-          onToggled: root.send("toggle", "")
+          width: height
+          height: parent.height
+          radius: height / 2
+          horizontalPadding: 0
+          verticalPadding: 0
+          iconText: "󰐥"
+          foreground: root.light.power ? root.glow : root.ink
+          background: Qt.alpha(foreground, root.light.power ? 0.16 : 0.08)
+          tooltipText: strings.t(root.light.power ? "turnOff" : "turnOn")
+          onClicked: root.send("power", !root.light.power)
         }
       }
-      Rectangle { width: parent.width; height: 1; color: Qt.alpha(root.ink, 0.16) }
       Label {
         visible: text !== ""
         width: parent.width
@@ -249,36 +299,34 @@ Panel {
         width: parent.width
         spacing: Style.space(8)
         visible: root.page === "home"
-        Row {
+        ListView {
+          visible: root.menu === "lights"
           width: parent.width
-          visible: root.names.length > 1
-          spacing: Style.space(6)
-          Action {
-            text: "‹"
-            width: Style.space(34)
-            enabled: !root.busy && root.names.length > 1
-            onClicked: root.run(["select", root.names[(root.names.indexOf(root.selected) + root.names.length - 1) % root.names.length]])
-          }
-          Label {
-            width: parent.width - Style.space(80)
-            text: (root.names.indexOf(root.selected) + 1) + " / " + root.names.length
-            font.pixelSize: Style.font.subtitle
-            horizontalAlignment: Text.AlignHCenter
-            anchors.verticalCenter: parent.verticalCenter
-          }
-          Action {
-            text: "›"
-            width: Style.space(34)
-            enabled: !root.busy && root.names.length > 1
-            onClicked: root.run(["select", root.names[(root.names.indexOf(root.selected) + 1) % root.names.length]])
+          height: Math.min(contentHeight, Style.space(180))
+          clip: true
+          model: root.names
+          delegate: Action {
+            required property string modelData
+            width: ListView.view.width
+            text: modelData
+            selected: modelData === root.selected
+            enabled: !root.busy
+            onClicked: {
+              root.menu = ""
+              root.run(["select", modelData])
+            }
           }
         }
-        Adjust { keyName: "bright"; title: strings.t("brightness"); low: 1; high: 100; unit: "%" }
-        Adjust { keyName: "ct"; title: strings.t("white"); low: 1700; high: 6500; unit: " K" }
+        Label {
+          visible: root.busy && root.light.power === undefined
+          text: strings.t("updating")
+        }
+        Adjust { keyName: "bright"; low: 1; high: 100; unit: "%" }
+        Adjust { keyName: "ct"; low: 1700; high: 6500; unit: " K" }
         Row {
           width: parent.width
           visible: root.light.rgb !== undefined
-          spacing: Style.space(8)
+          spacing: Style.space(13)
           Repeater {
             model: ["ff4862","ff912c","ffdb69","48d688","36c6ed","5477ff","a66aff","ff65bb"]
             Rectangle {
@@ -293,7 +341,6 @@ Panel {
                 id: hover
                 anchors.fill: parent
                 hoverEnabled: true
-                enabled: !root.busy
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.send("rgb", modelData)
               }
@@ -308,18 +355,19 @@ Panel {
         }
         Row {
           width: parent.width
+          visible: !root.names.length || root.menu === "more" || !!root.failure
           spacing: Style.space(8)
           Action {
             width: (parent.width - parent.spacing) / 2
             text: root.names.length ? strings.t("add") : strings.t("login")
             enabled: !root.busy
-            onClicked: root.page = "regions"
+            onClicked: { verify.stop(); root.menu = ""; root.page = "regions" }
           }
           Action {
             width: (parent.width - parent.spacing) / 2
             text: strings.t("refresh")
             enabled: !root.busy
-            onClicked: root.run(["read"])
+            onClicked: { root.menu = ""; root.run(["read"]) }
           }
         }
       }

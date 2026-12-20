@@ -11,7 +11,6 @@ import time
 from ipaddress import IPv4Address
 from pathlib import Path
 
-import cloud
 from miio import connect
 
 CONFIG = Path.home() / ".config/filament/lights.json"
@@ -46,6 +45,7 @@ def choose(title, options, multiple=False):
 
 
 def select_cloud():
+    import cloud
     region = choose("Xiaomi Home region", list(cloud.REGIONS))
     if not region:
         return
@@ -59,6 +59,7 @@ def select_cloud():
 
 
 def candidates(region, display):
+    import cloud
     entries = cloud.devices(region, cloud.sign_in(display))
     bulbs = {}
     for device in entries:
@@ -89,6 +90,7 @@ def panel(args):
     config = load()
     lights = config["lights"]
     if args[0] == "login":
+        import cloud
         choices = candidates(args[1], lambda image, url: emit(qr=cloud.b64(image)))
         emit(choices=list(choices))
         indices = json.loads(input())
@@ -126,13 +128,20 @@ def panel(args):
     name = config["selected"]
     emit(names=list(lights), selected=name)
     if name:
-        if args[0] == "set" and args[1] != name:
+        if args[0] in ("apply", "set") and args[1] != name:
             raise ValueError("Selection changed. Refresh lights.")
         bulb = lights[name]
         light, state = connect(bulb)
         if args[0] == "quick":
             command(light, state, "toggle")
             state["power"] = not state["power"]
+        elif args[0] == "apply":
+            # Panel verifies the final state once the bulb transition settles.
+            if args[2] == "power":
+                command(light, state, {"true": "on", "false": "off"}[args[3]])
+            else:
+                command(light, state, args[2], args[3])
+            return
         elif args[0] == "set":
             command(light, state, args[2], args[3])
             time.sleep(.35)
