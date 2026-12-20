@@ -1,0 +1,48 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="1200" height="490" viewBox="0 0 1200 490">
+  <title>Filament — local lights for Omarchy</title>
+  <defs>
+    <radialGradient id="light" cx="75%" cy="45%" r="48%"><stop stop-color="#ff8547" stop-opacity=".32"/><stop offset="1" stop-color="#fe6929" stop-opacity="0"/></radialGradient>
+    <linearGradient id="white"><stop stop-color="#ffa13c"/><stop offset=".54" stop-color="#fff3e1"/><stop offset="1" stop-color="#8ebfff"/></linearGradient>
+    <pattern id="grid" width="25" height="25" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#fff" opacity=".09"/></pattern>
+    <g id="bulb" fill="none" stroke="#ffd18d" stroke-width="3.5" stroke-linecap="round">
+      <path d="M-10 10C-10 3-20 0-20-12a20 20 0 0 1 40 0C20 0 10 3 10 10Z M-9 17H9 M-5 24H5"/>
+      <path d="M-4 10L-7-10L0-5L7-10L4 10"/>
+    </g>
+  </defs>
+  <rect width="1200" height="490" rx="24" fill="#101115"/>
+  <rect width="1200" height="490" rx="24" fill="url(#light)"/>
+  <rect width="1200" height="490" fill="url(#grid)"/>
+  <g font-family="DejaVu Sans, sans-serif" fill="#fcf8ef">
+    <g transform="translate(109 133) scale(1.15)"><use xlink:href="#bulb"/><path d="M-35-11H-43 M35-11H43 M0-47V-55 M-25-36L-31-42 M25-36L31-42" stroke="#ffd18d" stroke-width="3.5" stroke-linecap="round"/></g>
+    <text x="67" y="279" font-size="109" font-weight="bold" letter-spacing="-6">Filament</text>
+    <text x="73" y="332" font-size="27" fill="#c7c2be">Local light controls for Omarchy</text>
+    <text x="75" y="404" font-family="monospace" font-size="16" letter-spacing="3" fill="#ffd18d">XIAOMI  /  YEELIGHT</text>
+    <g transform="translate(714 30)">
+      <rect width="390" height="42" rx="13" fill="#101115"/>
+      <use xlink:href="#bulb" transform="translate(195 21) scale(.39)"/>
+      <rect x="182" y="38" width="26" height="3" rx="1.5" fill="#ffd18d"/>
+      <rect y="52" width="390" height="375" rx="21" fill="#101115" stroke="#625145"/>
+      <circle cx="52" cy="105" r="26" fill="#392d22"/>
+      <use xlink:href="#bulb" transform="translate(52 106) scale(.5)"/>
+      <text x="93" y="101" font-size="21" font-weight="bold">Studio</text>
+      <text x="94" y="124" font-size="16" fill="#c1bab2">● On</text>
+      <rect x="310" y="91" width="53" height="29" rx="15" fill="#72543a"/>
+      <circle cx="348" cy="105.5" r="11" fill="#ffd18d"/>
+      <path d="M26 151H364" stroke="#3b3938"/>
+      <g font-size="17">
+        <text x="26" y="186">Brightness</text><text x="364" y="186" text-anchor="end">68%</text>
+        <text x="26" y="254">White temperature</text><text x="364" y="254" text-anchor="end">3200 K</text>
+        <rect x="26" y="205" width="338" height="7" rx="4" fill="#343436"/>
+        <rect x="26" y="205" width="230" height="7" rx="4" fill="#ffd18d"/>
+        <rect x="26" y="273" width="338" height="7" rx="4" fill="url(#white)"/>
+        <circle cx="256" cy="208.5" r="9" stroke="#101115" stroke-width="2"/>
+        <circle cx="132" cy="276.5" r="9" stroke="#101115" stroke-width="2"/>
+        <g transform="translate(42 326)">
+          <circle r="16" fill="#ff4862"/><circle cx="44" r="16" fill="#ff912c"/><circle cx="88" r="16" fill="#ffdb69"/><circle cx="132" r="16" fill="#48d688"/><circle cx="176" r="16" fill="#36c6ed"/><circle cx="220" r="16" fill="#5477ff"/><circle cx="264" r="16" fill="#a66aff"/><circle cx="308" r="16" fill="#ff65bb"/>
+        </g>
+        <g fill="none" stroke="#464548"><rect x="26" y="364" width="163" height="40" rx="12"/><rect x="201" y="364" width="163" height="40" rx="12"/></g>
+        <text x="108" y="390" text-anchor="middle">+ Add lights</text><text x="282" y="390" text-anchor="middle">↻ Refresh</text>
+      </g>
+    </g>
+  </g>
+</svg>

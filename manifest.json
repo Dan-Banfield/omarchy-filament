@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "dbanfi.filament",
+  "name": "Filament",
+  "version": "1.0.0",
+  "author": "dbanfi",
+  "description": "Local Xiaomi and Yeelight Wi-Fi light controls",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Filament.qml"
+  },
+  "barWidget": {
+    "displayName": "Filament",
+    "description": "Control brightness, white temperature and colour from the bar",
+    "category": "Home",
+    "defaultSection": "right",
+    "allowMultiple": false
+  },
+  "homepage": "https://github.com/Dan-Banfield/omarchy-filament"
+}

@@ -1,0 +1,11 @@
+{
+  "tooltip": "Filament · Lights\nRight-click to toggle the selected light",
+  "on":"● On", "off":"○ Off", "turnOn":"󰐥  Turn on", "turnOff":"󰐥  Turn off",
+  "brightness":"Brightness", "white":"White temperature", "refresh":"󰑐  Refresh",
+  "add":"+ Add lights", "login":"Xiaomi sign-in", "region":"Choose your Xiaomi Home region",
+  "welcome":"Connect your Wi-Fi lights with Xiaomi Home or use the terminal for manual setup.",
+  "updating":"Updating…", "failed":"Check that python-cryptography is installed and try again.",
+  "de":"Europe / UK", "us":"United States", "i2":"India", "sg":"Singapore", "cn":"China", "ru":"Russia",
+  "pick":"Select lights to import", "scan":"Scan with Xiaomi Home and approve sign-in on your phone.",
+  "waiting":"Connecting…", "import":"Import selected", "cancel":"Cancel"
+}

@@ -1,0 +1,287 @@
+#!/usr/bin/python3
+import argparse
+import getpass
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from ipaddress import IPv4Address
+from pathlib import Path
+
+import cloud
+from miio import connect
+
+CONFIG = Path.home() / ".config/filament/lights.json"
+# Keep the original local install and its CLI in sync for existing users.
+legacy_config = Path.home() / ".config/lumen/lights.json"
+if not CONFIG.exists() and legacy_config.is_file():
+    CONFIG = legacy_config
+ERRORS = (ValueError, OSError, KeyError, TypeError, IndexError, ImportError)
+COLOURS = {"Rose": "ff4567", "Amber": "ff9300", "Mint": "30ffac",
+           "Ocean": "009aff", "Violet": "9944ff"}
+
+
+def load():
+    if not CONFIG.exists():
+        return {"selected": "", "lights": {}}
+    return json.loads(CONFIG.read_text())
+
+
+def save(config):
+    CONFIG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=CONFIG.parent, mode="w", delete=False) as tmp:
+        json.dump(config, tmp, indent=2)
+    os.replace(tmp.name, CONFIG)
+
+
+def choose(title, options, multiple=False):
+    print("\033[2J\033[H", end="", flush=True)
+    result = subprocess.run(["gum", "choose", "--cursor", "  ❯ ", "--header.foreground", "6",
+                             "--cursor.foreground", "6", "--header", "  󰌶  Filament   /   " + title,
+                             *(["--no-limit"] if multiple else []), "--", *options], stdout=subprocess.PIPE, text=True)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def select_cloud():
+    region = choose("Xiaomi Home region", list(cloud.REGIONS))
+    if not region:
+        return
+    def display(image, url):
+        print("Scan with Xiaomi Home and approve sign-in.", flush=True)
+        subprocess.run(["qrencode", "-t", "ANSIUTF8"], input=url.encode(), check=True)
+
+    bulbs = candidates(cloud.REGIONS[region], display)
+    selected = choose("Import lights · Space selects, Enter confirms", list(bulbs), multiple=True)
+    return [bulbs[label] for label in selected.splitlines()]
+
+
+def candidates(region, display):
+    entries = cloud.devices(region, cloud.sign_in(display))
+    bulbs = {}
+    for device in entries:
+        model = str(device.get("model", ""))[:100]
+        if not any(word in model for word in ("light", "lamp", "bulb")):
+            continue
+        try:
+            ip = str(IPv4Address(device.get("localip", "")))
+        except ValueError:
+            continue
+        token = str(device.get("token", ""))
+        if not re.fullmatch("[0-9a-fA-F]{32}", token):
+            continue
+        name = "".join(c for c in str(device.get("name", "")) if c.isprintable())[:40].strip()
+        label = f"{name or 'Light'}  ·  {ip}"
+        bulbs[label] = (name, dict(ip=ip, token=token, did=str(device.get("did") or "")[:32],
+                                   model=model, type=str(device.get("spec_type") or "")[:256]))
+    if not bulbs:
+        raise ValueError("No Wi-Fi lights with local tokens in this region")
+    return bulbs
+
+
+def emit(**fields):
+    print(json.dumps(fields), flush=True)
+
+
+def panel(args):
+    config = load()
+    lights = config["lights"]
+    if args[0] == "login":
+        choices = candidates(args[1], lambda image, url: emit(qr=cloud.b64(image)))
+        emit(choices=list(choices))
+        indices = json.loads(input())
+        failed = []
+        for index in indices:
+            name, bulb = list(choices.values())[index]
+            name = name or "Light"
+            config = load()
+            lights = config["lights"]
+            existing = next((k for k, v in lights.items() if bulb["did"] and
+                             v.get("did") == bulb["did"]), None)
+            if existing:
+                name = existing
+            else:
+                base = name
+                suffix = 2
+                while name in lights:
+                    name = f"{base[:34]} ({suffix})"
+                    suffix += 1
+            try:
+                connect(bulb)
+            except ERRORS as error:
+                failed.append(f"{name} · {error}")
+                continue
+            lights[name] = bulb
+            config["selected"] = name
+            save(config)
+        if failed:
+            emit(error="\n".join(failed)[:300])
+    elif args[0] == "select":
+        if args[1] not in lights:
+            raise ValueError("Light removed")
+        config["selected"] = args[1]
+        save(config)
+    name = config["selected"]
+    emit(names=list(lights), selected=name)
+    if name:
+        if args[0] == "set" and args[1] != name:
+            raise ValueError("Selection changed. Refresh lights.")
+        bulb = lights[name]
+        light, state = connect(bulb)
+        if args[0] == "quick":
+            command(light, state, "toggle")
+            state["power"] = not state["power"]
+        elif args[0] == "set":
+            command(light, state, args[2], args[3])
+            time.sleep(.35)
+            state = light.read()
+        emit(light=state, colourMode=light.colour_mode)
+
+
+def add(config, login):
+    if login:
+        entries = select_cloud() or []
+    else:
+        bulb = dict(ip=str(IPv4Address(input("  Bulb IPv4 address  ").strip())),
+                    token=getpass.getpass("  Local token  ").strip())
+        entries = [("", bulb)]
+    for default, bulb in entries:
+        try:
+            add_one(config, default, bulb)
+        except ERRORS as error:
+            if len(entries) == 1:
+                raise
+            print(f"  {bulb['ip']} · {error}")
+            input("  Enter to continue  ")
+
+
+def add_one(config, default, bulb):
+    name = input(f"  Name [{default}]  ").strip() or default
+    if not name or not name.isprintable() or len(name) > 40:
+        raise ValueError("Choose a name of 1–40 printable characters")
+    if name in config["lights"] and input("  Replace this light? [y/N] ").lower() != "y":
+        return
+    print("  Checking local connection…", flush=True)
+    connect(bulb)
+    config["lights"][name] = bulb
+    config["selected"] = name
+    save(config)
+
+
+def command(light, state, action, value=None):
+    if action == "status":
+        print(json.dumps(state))
+        return
+    if action in ("toggle", "on", "off"):
+        light.write("power", not state["power"] if action == "toggle" else action == "on")
+        return
+    if action not in state or not value:
+        raise ValueError("Missing value or unsupported control")
+    number = int(value.lstrip("#"), 16) if action == "rgb" else int(value)
+    low, high = {"bright": (1, 100), "ct": (1700, 6500), "rgb": (1, 0xffffff)}[action]
+    if not low <= number <= high:
+        raise ValueError(f"Expected {low}–{high}")
+    light.write(action, number)
+
+
+def controls(name, bulb):
+    light, state = connect(bulb)
+    while True:
+        options = {"󰐥   Turn " + ("off" if state["power"] else "on"): "toggle"}
+        if "bright" in state:
+            n = min(100, max(0, state["bright"]))
+            bar = "━" * (n // 5) + "─" * (20 - n // 5)
+            options[f"󰃠   Brightness    {bar}  {n}%"] = "bright"
+        if "ct" in state:
+            options[f"󰔏   White         {state['ct']} K"] = "ct"
+        if "rgb" in state:
+            options[f"󰏘   Colour        #{state['rgb'] & 0xffffff:06X}"] = "rgb"
+        options.update({"󰑐   Refresh": "refresh", "←   Lights": "back"})
+        action = options.get(choose(name + ("   ● On" if state["power"] else "   ○ Off"), list(options)))
+        if not action or action == "back":
+            return
+        value = None
+        if action == "rgb":
+            colour = choose("Colour", [*COLOURS, "Custom hex"])
+            if not colour:
+                continue
+            value = COLOURS.get(colour) or input("  RGB hex  ")
+        elif action in ("bright", "ct"):
+            value = input("  Brightness (1–100%)  " if action == "bright" else "  White (1700–6500 K)  ")
+            if not value:
+                continue
+        if action != "refresh":
+            command(light, state, action, value)
+            time.sleep(.35)
+        state = light.read()
+
+
+def menu():
+    while True:
+        config = load()
+        lights = config["lights"]
+        labels = {("●   " if name == config["selected"] else "○   ") + name: name for name in lights}
+        options = [*labels, "󰀄   Sign in with Xiaomi", "＋  Add by IP and token"]
+        if lights:
+            options.append("−   Remove light")
+        choice = choose("Lights", options + ["Quit"])
+        try:
+            if not choice or choice == "Quit":
+                return
+            if choice in labels:
+                name = labels[choice]
+                config["selected"] = name
+                save(config)
+                controls(name, lights[name])
+            elif choice.startswith("−"):
+                name = choose("Remove from Filament", list(lights))
+                if name and input(f"  Remove {name}? [y/N] ").lower() == "y":
+                    del lights[name]
+                    if config["selected"] == name:
+                        config["selected"] = next(iter(lights), "")
+                    save(config)
+            else:
+                add(config, choice.startswith("󰀄"))
+        except ERRORS as error:
+            print("  " + str(error))
+            input("  Enter to return  ")
+
+
+def main():
+    if sys.argv[1:2] == ["panel"]:
+        try:
+            panel(sys.argv[2:])
+        except ERRORS as error:
+            emit(error=str(error)[:140])
+        return
+    parser = argparse.ArgumentParser(description="Control Xiaomi Wi-Fi lights locally")
+    parser.add_argument("-l", "--light", help="Light name (defaults to selected light)")
+    parser.add_argument("action", nargs="?", choices=["list", "login", "add", "status", "on",
+                                                     "off", "toggle", "bright", "ct", "rgb"])
+    parser.add_argument("value", nargs="?", help="Brightness %%, kelvin or hex RGB")
+    args = parser.parse_args()
+    if not args.action:
+        return menu()
+    config = load()
+    if args.action in ("login", "add"):
+        return add(config, args.action == "login")
+    if args.action == "list":
+        for name in config["lights"]:
+            print("*" if name == config["selected"] else " ", name)
+        return
+    bulb = config["lights"].get(args.light or config["selected"])
+    if not bulb:
+        raise ValueError("Choose or add a light in filament first")
+    light, state = connect(bulb)
+    command(light, state, args.action, args.value)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        sys.exit(1)
+    except ERRORS as error:
+        sys.exit(f"Filament · {error}")
